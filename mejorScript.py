@@ -2,6 +2,7 @@ import tkinter as tk
 from tkinter import messagebox
 import time
 import threading
+import random
 from pynput import mouse, keyboard
 from pynput.mouse import Button, Controller as MouseController
 from pynput.keyboard import Controller as KeyboardController, Key
@@ -10,7 +11,7 @@ class MacroRecorder:
     def __init__(self):
         self.root = tk.Tk()
         self.root.title("Macro Auto-Minimizable")
-        self.root.geometry("300x250")
+        self.root.geometry("320x315")
         self.root.attributes("-topmost", True)
 
         self.events = []
@@ -37,14 +38,53 @@ class MacroRecorder:
         self.btn_stop_play = tk.Button(self.root, text="🛑 Detener (ESC)", command=self.stop_playback, width=25, bg="orange", state=tk.DISABLED)
         self.btn_stop_play.pack(pady=5)
 
+        validate_numbers = (self.root.register(self.only_numbers), "%P")
+        self.interval_frame = tk.Frame(self.root)
+        self.interval_frame.pack(pady=10)
+
+        tk.Label(self.interval_frame, text="Intervalo aleatorio (seg)").grid(row=0, column=0, columnspan=4, pady=(0, 4))
+        tk.Label(self.interval_frame, text="Min").grid(row=1, column=0, padx=(0, 4))
+        self.entry_min_delay = tk.Entry(self.interval_frame, width=6, justify="center", validate="key", validatecommand=validate_numbers)
+        self.entry_min_delay.insert(0, "1")
+        self.entry_min_delay.grid(row=1, column=1, padx=(0, 10))
+
+        tk.Label(self.interval_frame, text="Max").grid(row=1, column=2, padx=(0, 4))
+        self.entry_max_delay = tk.Entry(self.interval_frame, width=6, justify="center", validate="key", validatecommand=validate_numbers)
+        self.entry_max_delay.insert(0, "9")
+        self.entry_max_delay.grid(row=1, column=3)
+
         # Listener global para la tecla ESC (Emergencia)
         self.esc_listener = keyboard.Listener(on_press=self.check_esc)
         self.esc_listener.start()
 
+    def only_numbers(self, value):
+        return value == "" or value.isdigit()
+
+    def get_delay_interval(self):
+        min_text = self.entry_min_delay.get()
+        max_text = self.entry_max_delay.get()
+
+        if not min_text or not max_text:
+            messagebox.showwarning("Aviso", "Pon un minimo y un maximo para el intervalo.")
+            return None
+
+        min_delay = int(min_text)
+        max_delay = int(max_text)
+
+        if min_delay > max_delay:
+            messagebox.showwarning("Aviso", "El minimo no puede ser mayor que el maximo.")
+            return None
+
+        return min_delay, max_delay
+
+    def set_interval_controls(self, state):
+        self.entry_min_delay.config(state=state)
+        self.entry_max_delay.config(state=state)
+
     def check_esc(self, key):
         if key == keyboard.Key.esc:
             if self.is_playing:
-                self.stop_playback()
+                self.root.after(0, self.stop_playback)
 
     def start_recording(self):
         self.events = []
@@ -97,17 +137,34 @@ class MacroRecorder:
             messagebox.showwarning("Aviso", "No hay nada grabado.")
             return
 
+        delay_interval = self.get_delay_interval()
+        if delay_interval is None:
+            return
+
+        min_delay, max_delay = delay_interval
         self.is_playing = True
         self.lbl_status.config(text="REPRODUCIENDO...", fg="blue")
         self.btn_play.config(state=tk.DISABLED)
         self.btn_record.config(state=tk.DISABLED)
         self.btn_stop_play.config(state=tk.NORMAL)
+        self.set_interval_controls(tk.DISABLED)
 
         # --- AQUÍ SE MINIMIZA ---
         self.root.iconify()
 
         def run_loop():
             while self.is_playing:
+                delay_seconds = random.randint(min_delay, max_delay)
+                self.root.after(0, lambda seconds=delay_seconds: self.lbl_status.config(text=f"Esperando {seconds}s...", fg="blue"))
+
+                wait_start = time.time()
+                while self.is_playing and time.time() - wait_start < delay_seconds:
+                    time.sleep(0.1)
+
+                if not self.is_playing:
+                    break
+
+                self.root.after(0, lambda: self.lbl_status.config(text="REPRODUCIENDO...", fg="blue"))
                 start_cycle = time.time()
                 for event in self.events:
                     if not self.is_playing: break
@@ -144,6 +201,7 @@ class MacroRecorder:
         self.btn_play.config(state=tk.NORMAL)
         self.btn_record.config(state=tk.NORMAL)
         self.btn_stop_play.config(state=tk.DISABLED)
+        self.set_interval_controls(tk.NORMAL)
 
     def run(self):
         self.root.mainloop()
